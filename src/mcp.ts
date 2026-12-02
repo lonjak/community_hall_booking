@@ -16,7 +16,9 @@ export function buildServer() {
     "list_accounts",
     { description: "List configured WhatsApp accounts and their connection state." },
     audited("list_accounts", async () => {
-      const { rows } = await pool.query("SELECT id,label,kind,phone,policy FROM accounts ORDER BY id");
+      const { rows } = await pool.query(
+        "SELECT id,label,kind,phone,policy FROM accounts ORDER BY id",
+      );
       return json(rows.map((r) => ({ ...r, connection: manager.status(r.id) })));
     }),
   );

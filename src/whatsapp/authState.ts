@@ -31,7 +31,8 @@ export async function usePgAuthState(accountId: string) {
         );
         for (const { key_id, value } of r.rows) {
           let v = de(value);
-          if (type === "app-state-sync-key" && v) v = proto.Message.AppStateSyncKeyData.fromObject(v);
+          if (type === "app-state-sync-key" && v)
+            v = proto.Message.AppStateSyncKeyData.fromObject(v);
           out[key_id] = v;
         }
         return out;

@@ -21,6 +21,19 @@ semantic search, digests, scheduled sends → approvals dashboard → groups, me
 - **Neon Postgres**: auth state, accounts, audit log (later: messages, pgvector embeddings).
 - **Vercel** (later): pairing / approvals dashboard.
 
+## Develop and test
+
+```bash
+npm run check          # typecheck + lint + format check + tests
+npm test               # unit tests (no database needed; DB tests are skipped)
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/wa_test?sslmode=disable npm test
+```
+
+`TEST_DATABASE_URL` enables the database tests (migrations, auth state, audit log). The test helper wipes
+that database, so it refuses any database whose name does not contain `test`. WhatsApp itself is replaced by
+`test/helpers/fakeSocket.ts`, so no real number is needed. CI runs the same checks (`.github/workflows/ci.yml`)
+plus CodeQL and Dependabot.
+
 ## Run locally
 
 ```bash

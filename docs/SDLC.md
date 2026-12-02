@@ -13,15 +13,15 @@ Scope: solo developer, one production environment, personal + business WhatsApp 
 
 ## 2. Lifecycle phases
 
-| Phase | Activity | Output |
-|---|---|---|
-| 1. Plan | Write a GitHub issue: problem, acceptance criteria, risk tag (`risk:ban`, `risk:privacy`, `risk:data`, `risk:none`) | Issue |
-| 2. Design | For `risk:*` items, add a short design note in the issue (data model, policy impact, rollback) | Decision recorded |
-| 3. Build | Branch from `main`, small commits, tests alongside code | PR |
-| 4. Verify | CI gates (see §4) + AI/self review with `/code-review` and `/security-review` | Green PR |
-| 5. Release | Merge, deploy, run release checklist (§6) | Tagged release |
-| 6. Operate | Health checks, audit log review, connection monitoring | Alerts / weekly review |
-| 7. Improve | Retro on incidents, update docs and roadmap | Backlog |
+| Phase      | Activity                                                                                                            | Output                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| 1. Plan    | Write a GitHub issue: problem, acceptance criteria, risk tag (`risk:ban`, `risk:privacy`, `risk:data`, `risk:none`) | Issue                  |
+| 2. Design  | For `risk:*` items, add a short design note in the issue (data model, policy impact, rollback)                      | Decision recorded      |
+| 3. Build   | Branch from `main`, small commits, tests alongside code                                                             | PR                     |
+| 4. Verify  | CI gates (see §4) + AI/self review with `/code-review` and `/security-review`                                       | Green PR               |
+| 5. Release | Merge, deploy, run release checklist (§6)                                                                           | Tagged release         |
+| 6. Operate | Health checks, audit log review, connection monitoring                                                              | Alerts / weekly review |
+| 7. Improve | Retro on incidents, update docs and roadmap                                                                         | Backlog                |
 
 Roadmap phases (from the README): P1 foundation (done) → P2 read path → P3 safe write path →
 P4 intelligence (embeddings, digests, scheduling) → P5 dashboard → P6 groups/media/business rules.
@@ -39,16 +39,16 @@ Each is a milestone; each issue belongs to one.
 
 Every PR must pass:
 
-| Gate | Tooling | Notes |
-|---|---|---|
-| Typecheck | `tsc --noEmit` | Exists today |
-| Lint + format | ESLint + Prettier | To add |
-| Unit tests | Vitest | Policy engine, queue pacing, idempotency, rate limiter |
-| **Mocked-WhatsApp integration tests** | Vitest + a fake `WASocket` and a Postgres service container | Ingest, search, draft→confirm→send, `delivery_unknown` reconcile, reconnect backoff; no real number needed |
-| Migration check | Apply all migrations to an empty Postgres, then re-run (idempotent) | Catches broken SQL before prod |
-| Dependency audit | `npm audit --omit=dev`, Dependabot | Baileys updates get a dedicated PR and a manual canary test (§7) |
-| Secret scanning | GitHub secret scanning + push protection | Also a pre-commit hook such as gitleaks |
-| Static analysis | CodeQL | Weekly + on PR |
+| Gate                                  | Tooling                                                             | Notes                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Typecheck                             | `tsc --noEmit`                                                      | Exists today                                                                                               |
+| Lint + format                         | ESLint + Prettier                                                   | To add                                                                                                     |
+| Unit tests                            | Vitest                                                              | Policy engine, queue pacing, idempotency, rate limiter                                                     |
+| **Mocked-WhatsApp integration tests** | Vitest + a fake `WASocket` and a Postgres service container         | Ingest, search, draft→confirm→send, `delivery_unknown` reconcile, reconnect backoff; no real number needed |
+| Migration check                       | Apply all migrations to an empty Postgres, then re-run (idempotent) | Catches broken SQL before prod                                                                             |
+| Dependency audit                      | `npm audit --omit=dev`, Dependabot                                  | Baileys updates get a dedicated PR and a manual canary test (§7)                                           |
+| Secret scanning                       | GitHub secret scanning + push protection                            | Also a pre-commit hook such as gitleaks                                                                    |
+| Static analysis                       | CodeQL                                                              | Weekly + on PR                                                                                             |
 
 Definition of done: acceptance criteria met, tests added, gates green, audit-log coverage for any new tool,
 docs/README updated, risk tag handled (see §8).
@@ -67,12 +67,12 @@ There is one production environment. To compensate for no staging:
 - Residual risk accepted: a bad deploy hits real accounts. Mitigations are the canary, fast rollback (§9)
   and Neon point-in-time restore.
 
-| Item | Setting |
-|---|---|
-| Hosting | Fly.io, one machine, `auto_stop_machines = off`, region `sin` |
-| Database | Neon, prod branch, PITR enabled |
-| Secrets | Fly secrets (`DATABASE_URL`, `MCP_AUTH_TOKEN`); rotated every 90 days or on suspicion |
-| Config | Env vars only; no secrets in the repo (`.env` is gitignored) |
+| Item     | Setting                                                                               |
+| -------- | ------------------------------------------------------------------------------------- |
+| Hosting  | Fly.io, one machine, `auto_stop_machines = off`, region `sin`                         |
+| Database | Neon, prod branch, PITR enabled                                                       |
+| Secrets  | Fly secrets (`DATABASE_URL`, `MCP_AUTH_TOKEN`); rotated every 90 days or on suspicion |
+| Config   | Env vars only; no secrets in the repo (`.env` is gitignored)                          |
 
 ## 6. Release process
 
@@ -99,15 +99,15 @@ There is one production environment. To compensate for no staging:
 
 ## 8. Security and privacy
 
-| Area | Control |
-|---|---|
-| Auth | Bearer token compared in constant time; HTTPS only; rotate regularly. Revisit OAuth for claude.ai connectors later. |
-| Data at rest | Neon encryption at rest; optional app-level encryption for `wa_auth` and message bodies (open item). |
-| Retention | Define per-account retention; provide a purge tool (open item). Deleted-for-everyone messages follow the same policy. |
-| Prompt injection | Message content is returned wrapped as untrusted data; tools never act on instructions found in messages. |
-| Least privilege | Read-only default; destructive tools (delete, block, remove members) behind explicit opt-in. |
-| Audit | Every tool call logged (tool, account, args, outcome); review weekly. Args must not include message bodies where avoidable. |
-| Threat review | Run `/security-review` on any PR tagged `risk:privacy` or touching auth, policy, queue or ingest. |
+| Area             | Control                                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Auth             | Bearer token compared in constant time; HTTPS only; rotate regularly. Revisit OAuth for claude.ai connectors later.         |
+| Data at rest     | Neon encryption at rest; optional app-level encryption for `wa_auth` and message bodies (open item).                        |
+| Retention        | Define per-account retention; provide a purge tool (open item). Deleted-for-everyone messages follow the same policy.       |
+| Prompt injection | Message content is returned wrapped as untrusted data; tools never act on instructions found in messages.                   |
+| Least privilege  | Read-only default; destructive tools (delete, block, remove members) behind explicit opt-in.                                |
+| Audit            | Every tool call logged (tool, account, args, outcome); review weekly. Args must not include message bodies where avoidable. |
+| Threat review    | Run `/security-review` on any PR tagged `risk:privacy` or touching auth, policy, queue or ingest.                           |
 
 ## 9. Operations
 
