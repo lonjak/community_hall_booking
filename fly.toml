@@ -1,18 +1,28 @@
-app = "wa-mcp"
-primary_region = "iad"  # next to the Neon project in aws-us-east-1
+# fly.toml app configuration file generated for wa-mcp-lonjak on 2026-12-02T08:51:31Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'wa-mcp-lonjak'
+primary_region = 'sin'
 
 [build]
-
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "off"   # the WhatsApp socket must stay connected
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
-[checks.health]
-  type = "http"
-  port = 8080
-  path = "/healthz"
-  interval = "30s"
-  timeout = "5s"
+[checks]
+  [checks.health]
+    port = 8080
+    type = 'http'
+    interval = '30s'
+    timeout = '5s'
+    path = '/healthz'
+
+[[vm]]
+  memory = '1gb'
+  cpu_kind = 'shared'
+  cpus = 1
