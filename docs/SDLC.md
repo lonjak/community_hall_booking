@@ -69,7 +69,7 @@ There is one production environment. To compensate for no staging:
 
 | Item     | Setting                                                                               |
 | -------- | ------------------------------------------------------------------------------------- |
-| Hosting  | Fly.io, one machine, `auto_stop_machines = off`, region `sin`                         |
+| Hosting  | Fly.io, one machine, `auto_stop_machines = off`, region `iad`                         |
 | Database | Neon, prod branch, PITR enabled                                                       |
 | Secrets  | Fly secrets (`DATABASE_URL`, `MCP_AUTH_TOKEN`); rotated every 90 days or on suspicion |
 | Config   | Env vars only; no secrets in the repo (`.env` is gitignored)                          |
