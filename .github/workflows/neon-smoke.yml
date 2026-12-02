@@ -1,0 +1,65 @@
+name: Neon smoke test
+
+# Manual. Proves the app starts against the real Neon database: migrations apply, the server
+# boots, and MCP tool calls read and write the database. It does not touch WhatsApp.
+# Needs repo secrets NEON_DATABASE_URL (pooled) and NEON_DATABASE_URL_UNPOOLED (direct).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.NEON_DATABASE_URL_UNPOOLED }}
+      PORT: "8080"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+      - name: Make a throwaway MCP token
+        run: echo "MCP_AUTH_TOKEN=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+
+      - name: Start the server (applies migrations on boot)
+        run: |
+          nohup node dist/index.js > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs localhost:8080/healthz && break
+            sleep 1
+          done
+          echo; cat server.log
+
+      - name: Healthz answers
+        run: curl -fsS localhost:8080/healthz | tee /dev/stderr | grep -q '"ok":true'
+
+      - name: MCP calls reach the database
+        run: |
+          call() {
+            curl -fsS localhost:8080/mcp \
+              -H "authorization: Bearer $MCP_AUTH_TOKEN" \
+              -H 'content-type: application/json' \
+              -H 'accept: application/json, text/event-stream' \
+              -d "$1"
+          }
+          call '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -q list_accounts
+          call '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_accounts","arguments":{}}}' | tee /dev/stderr | grep -q '"result"'
+          echo; echo "tools/list and list_accounts OK"
+
+      - name: Tables exist and the audit log recorded the call
+        run: |
+          psql "$DATABASE_URL_UNPOOLED" -Atc "select string_agg(table_name, ', ' order by table_name) from information_schema.tables where table_schema='public'"
+          psql "$DATABASE_URL_UNPOOLED" -Atc "select count(*) || ' audit rows, last tool: ' || coalesce((select tool from audit_log order by id desc limit 1), 'none') from audit_log"
+          test "$(psql "$DATABASE_URL_UNPOOLED" -Atc "select count(*) from audit_log where tool='list_accounts'")" -ge 1
+
+      - name: Server log
+        if: always()
+        run: cat server.log
