@@ -1,5 +1,5 @@
 app = "wa-mcp"
-primary_region = "sin"
+primary_region = "iad"  # next to the Neon project in aws-us-east-1
 
 [build]
 

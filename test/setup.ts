@@ -3,3 +3,4 @@ process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://localhost:1/none?sslmode=disable";
 process.env.MCP_AUTH_TOKEN ??= "test-token-0123456789";
 process.env.LOG_LEVEL = "silent";
+delete process.env.DATABASE_URL_UNPOOLED; // never let tests migrate a real database
