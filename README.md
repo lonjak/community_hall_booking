@@ -1,30 +1,55 @@
-# Community Hall Booking
+# wa-mcp
 
-A single-page web app for residents to check hall availability and plan their booking setup — built for the Malaysian community context (dewan & surau).
+A WhatsApp assistant exposed as an [MCP](https://modelcontextprotocol.io) server. It pairs as a **linked device**
+(like WhatsApp Web) using [Baileys](https://github.com/WhiskeySockets/Baileys), supports **multiple accounts**
+(personal + business), and stores everything in **Neon Postgres**.
 
-**Try it live:** https://lonjak.github.io/community_hall_booking/
+> ⚠️ Unofficial client. WhatsApp can temporarily restrict numbers that use it. Test on a spare number first.
 
-Or download `index.html` and open it in any browser — it's fully self-contained with no build step, no dependencies, and no backend.
+## Status: Phase 1 (foundation)
 
-## What it does
+Tools: `list_accounts`, `add_account`, `connection_status`, `pair_account`. Every call is written to `audit_log`.
+New accounts default to a `read_only` policy.
 
-**1. Availability** — Browse sample free slots for three halls (Dewan Seri Melati, Dewan Anggerik, Surau Al-Hidayah). Filter by hall type, then tap a slot to select it and pre-fill the booking form.
+Roadmap: read path (ingest, list/search) → safe write path (drafts + confirm, send queue) →
+semantic search, digests, scheduled sends → approvals dashboard → groups, media, business auto-reply rules.
 
-**2. Layout Planner** — Customise the hall setup with a live floor preview:
-- Add or remove round tables and chairs, arranged instantly around each table
-- One-tap presets: **Kenduri** (10 tables × 80 chairs), **Talk / Doa** (40 chairs in rows), **Meeting** (2 tables × 16 chairs)
-- Capacity hints ("8 tables × 8 seats = up to 64 guests") with gentle warnings when the setup looks off
-- Purpose of booking (kenduri, majlis doa, mesyuarat) that auto-suggests a matching layout
-- Guest count with smart suggestions — type "120 pax" and apply the right table/chair count
+## Architecture
 
-**3. Request Summary** — A live review of the whole request that updates as you type, highlights anything missing, and finishes with a confirmation screen.
+- **Worker** (Fly.io, always on): holds the WhatsApp sockets and serves MCP over HTTP at `POST /mcp`
+  (bearer token). Serverless hosts such as Vercel can't hold the long-lived socket.
+- **Neon Postgres**: auth state, accounts, audit log (later: messages, pgvector embeddings).
+- **Vercel** (later): pairing / approvals dashboard.
 
-## Notes
+## Develop and test
 
-- All data is generated sample data for demo purposes — no real bookings, no live values.
-- Nothing is saved between visits; refresh for a clean slate.
-- Mobile-first design, works on any phone browser.
+```bash
+npm run check          # typecheck + lint + format check + tests
+npm test               # unit tests (no database needed; DB tests are skipped)
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/wa_test?sslmode=disable npm test
+```
 
-## Tech
+`TEST_DATABASE_URL` enables the database tests (migrations, auth state, audit log). The test helper wipes
+that database, so it refuses any database whose name does not contain `test`. WhatsApp itself is replaced by
+`test/helpers/fakeSocket.ts`, so no real number is needed. CI runs the same checks (`.github/workflows/ci.yml`)
+plus CodeQL and Dependabot.
 
-One `index.html` — HTML, CSS, and vanilla JavaScript. No frameworks, no npm, no build step.
+## Run locally
+
+```bash
+cp .env.example .env   # fill in DATABASE_URL and MCP_AUTH_TOKEN
+npm install
+export $(grep -v '^#' .env | xargs)
+npm run dev
+```
+
+Then call the MCP endpoint with `Authorization: Bearer $MCP_AUTH_TOKEN`:
+`add_account` → `pair_account` → scan the QR in WhatsApp → `connection_status`.
+
+## Deploy (Fly.io)
+
+```bash
+fly launch --no-deploy
+fly secrets set DATABASE_URL=... MCP_AUTH_TOKEN=...
+fly deploy
+```

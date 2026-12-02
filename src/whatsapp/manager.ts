@@ -1,0 +1,144 @@
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  type AuthenticationState,
+  type WASocket,
+} from "@whiskeysockets/baileys";
+import { Boom } from "@hapi/boom";
+import pino from "pino";
+import { config } from "../config.js";
+import { pool } from "../db/pool.js";
+import { usePgAuthState } from "./authState.js";
+
+export type ConnState =
+  "idle" | "connecting" | "awaiting_qr" | "open" | "logged_out" | "restricted";
+
+interface Session {
+  sock?: WASocket;
+  state: ConnState;
+  qr?: string;
+  lastConnectedAt?: Date;
+  lastError?: string;
+  retries: number;
+}
+
+const logger = pino({ level: config.logLevel });
+
+/** Creates a socket for an account. Injectable so tests can use a fake. */
+export type SocketFactory = (accountId: string, auth: AuthenticationState) => Promise<WASocket>;
+
+const realSocket: SocketFactory = async (accountId, auth) => {
+  const { version } = await fetchLatestBaileysVersion();
+  return makeWASocket({
+    version,
+    auth,
+    logger: logger.child({ account: accountId, level: "warn" }) as never,
+    printQRInTerminal: false,
+    markOnlineOnConnect: false, // don't suppress phone notifications
+    syncFullHistory: false,
+  });
+};
+
+export interface ManagerDeps {
+  makeSocket: SocketFactory;
+  loadAuth: (
+    accountId: string,
+  ) => Promise<{ state: AuthenticationState; saveCreds: () => Promise<void> }>;
+  onPhone: (accountId: string, phone: string) => Promise<void>;
+  onLoggedOut: (accountId: string) => Promise<void>;
+  listAccounts: () => Promise<string[]>;
+  schedule: (fn: () => void, ms: number) => unknown;
+}
+
+const log = (accountId: string, what: string) => (e: unknown) =>
+  logger.warn({ account: accountId, err: String(e) }, what);
+
+const defaultDeps: ManagerDeps = {
+  makeSocket: realSocket,
+  loadAuth: usePgAuthState,
+  onPhone: async (id, phone) =>
+    void (await pool.query("UPDATE accounts SET phone=$2 WHERE id=$1", [id, phone])),
+  onLoggedOut: async (id) =>
+    void (await pool.query("DELETE FROM wa_auth WHERE account_id=$1", [id])),
+  listAccounts: async () =>
+    (await pool.query("SELECT id FROM accounts")).rows.map((r) => r.id as string),
+  schedule: setTimeout,
+};
+
+export class AccountManager {
+  private sessions = new Map<string, Session>();
+  private readonly deps: ManagerDeps;
+
+  constructor(deps: Partial<ManagerDeps> = {}) {
+    this.deps = { ...defaultDeps, ...deps };
+  }
+
+  private get(id: string): Session {
+    let s = this.sessions.get(id);
+    if (!s) this.sessions.set(id, (s = { state: "idle", retries: 0 }));
+    return s;
+  }
+
+  async startAll() {
+    for (const id of await this.deps.listAccounts()) void this.start(id);
+  }
+
+  async start(accountId: string) {
+    const s = this.get(accountId);
+    if (s.state === "connecting" || s.state === "open") return;
+    s.state = "connecting";
+
+    const { state, saveCreds } = await this.deps.loadAuth(accountId);
+    const sock = await this.deps.makeSocket(accountId, state);
+    s.sock = sock;
+
+    sock.ev.on("creds.update", saveCreds);
+    sock.ev.on("connection.update", (u) => {
+      if (u.qr) {
+        s.qr = u.qr;
+        s.state = "awaiting_qr";
+      }
+      if (u.connection === "open") {
+        s.state = "open";
+        s.qr = undefined;
+        s.retries = 0;
+        s.lastError = undefined;
+        s.lastConnectedAt = new Date();
+        const phone = sock.user?.id?.split(":")[0]?.split("@")[0];
+        if (phone)
+          void this.deps.onPhone(accountId, phone).catch(log(accountId, "phone update failed"));
+      }
+      if (u.connection === "close") {
+        const code = (u.lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
+        s.lastError = u.lastDisconnect?.error?.message;
+        s.sock = undefined;
+        if (code === DisconnectReason.loggedOut) {
+          s.state = "logged_out";
+          void this.deps.onLoggedOut(accountId).catch(log(accountId, "auth cleanup failed"));
+          return;
+        }
+        s.state = code === 403 || code === 401 ? "restricted" : "idle";
+        // exponential backoff with jitter; avoids hammering WhatsApp (ban risk)
+        const delay = Math.min(60_000, 2_000 * 2 ** s.retries++) + Math.random() * 1_000;
+        this.deps.schedule(() => void this.start(accountId), delay);
+      }
+    });
+  }
+
+  status(accountId: string) {
+    const s = this.get(accountId);
+    return {
+      account: accountId,
+      state: s.state,
+      hasQr: !!s.qr,
+      lastConnectedAt: s.lastConnectedAt?.toISOString() ?? null,
+      lastError: s.lastError ?? null,
+    };
+  }
+
+  qr(accountId: string) {
+    return this.get(accountId).qr;
+  }
+}
+
+export const manager = new AccountManager();
