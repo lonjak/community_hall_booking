@@ -9,6 +9,7 @@ import pino from "pino";
 import { config } from "../config.js";
 import { pool } from "../db/pool.js";
 import { usePgAuthState } from "./authState.js";
+import { attachIngest } from "./ingest.js";
 
 export type ConnState =
   "idle" | "connecting" | "awaiting_qr" | "open" | "logged_out" | "restricted";
@@ -48,6 +49,8 @@ export interface ManagerDeps {
   onLoggedOut: (accountId: string) => Promise<void>;
   listAccounts: () => Promise<string[]>;
   schedule: (fn: () => void, ms: number) => unknown;
+  /** Called with each new socket so message events can be stored. */
+  onSocket: (accountId: string, sock: WASocket) => void;
 }
 
 const log = (accountId: string, what: string) => (e: unknown) =>
@@ -63,6 +66,7 @@ const defaultDeps: ManagerDeps = {
   listAccounts: async () =>
     (await pool.query("SELECT id FROM accounts")).rows.map((r) => r.id as string),
   schedule: setTimeout,
+  onSocket: (id, sock) => attachIngest(id, sock),
 };
 
 export class AccountManager {
@@ -91,6 +95,7 @@ export class AccountManager {
     const { state, saveCreds } = await this.deps.loadAuth(accountId);
     const sock = await this.deps.makeSocket(accountId, state);
     s.sock = sock;
+    this.deps.onSocket(accountId, sock);
 
     sock.ev.on("creds.update", saveCreds);
     sock.ev.on("connection.update", (u) => {
