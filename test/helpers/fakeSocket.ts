@@ -21,6 +21,10 @@ export class FakeSocket {
     const error = Object.assign(new Error(message), { output: { statusCode } });
     this.bus.emit("connection.update", { connection: "close", lastDisconnect: { error } });
   }
+  /** Emit any Baileys event, e.g. fake.emit("messages.upsert", { messages: [...], type: "notify" }). */
+  emit(event: string, payload: unknown) {
+    this.bus.emit(event, payload);
+  }
   emitCreds() {
     this.bus.emit("creds.update", {});
   }

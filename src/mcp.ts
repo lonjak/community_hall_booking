@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { z } from "zod";
 import { audited } from "./audit.js";
 import { pool } from "./db/pool.js";
+import { registerReadTools } from "./tools/read.js";
 import { manager } from "./whatsapp/manager.js";
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -70,6 +71,8 @@ export function buildServer() {
       return text(`Scan this QR:\n\n${art}`);
     }),
   );
+
+  registerReadTools(server);
 
   return server;
 }

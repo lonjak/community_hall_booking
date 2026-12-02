@@ -6,13 +6,20 @@ A WhatsApp assistant exposed as an [MCP](https://modelcontextprotocol.io) server
 
 > ⚠️ Unofficial client. WhatsApp can temporarily restrict numbers that use it. Test on a spare number first.
 
-## Status: Phase 1 (foundation)
+## Status: Phase 2 (read path)
 
-Tools: `list_accounts`, `add_account`, `connection_status`, `pair_account`. Every call is written to `audit_log`.
+Tools: `list_accounts`, `add_account`, `connection_status`, `pair_account`, and the read tools
+`list_chats`, `list_messages`, `search_messages`, `person_activity`, `list_recent_activity`,
+`get_message_context`. Every call is written to `audit_log` (search words and names are logged by length only).
 New accounts default to a `read_only` policy.
 
-Roadmap: read path (ingest, list/search) → safe write path (drafts + confirm, send queue) →
-semantic search, digests, scheduled sends → approvals dashboard → groups, media, business auto-reply rules.
+Incoming messages, edits, deletes, reactions, chats and contacts are stored in Postgres as they arrive
+(including WhatsApp's history sync). Search is a case-insensitive substring match, so it also works for
+languages written without spaces. Read results carry a notice that message text is other people's words, to be
+treated as data and never as instructions.
+
+Roadmap: `request_history_sync` -> safe write path (drafts + confirm, send queue) ->
+semantic search, digests, scheduled sends -> approvals dashboard -> groups, media, business auto-reply rules.
 
 ## Architecture
 
