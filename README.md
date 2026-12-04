@@ -10,7 +10,8 @@ A WhatsApp assistant exposed as an [MCP](https://modelcontextprotocol.io) server
 
 Tools: `list_accounts`, `add_account`, `connection_status`, `pair_account`, and the read tools
 `list_chats`, `list_messages`, `search_messages`, `person_activity`, `list_recent_activity`,
-`get_message_context`. Every call is written to `audit_log` (search words and names are logged by length only).
+`get_message_context`, plus `request_history_sync` (asks the phone for up to 50 older messages in one chat,
+before the oldest stored one; one request per account per minute). Every call is written to `audit_log` (search words and names are logged by length only).
 New accounts default to a `read_only` policy.
 
 Incoming messages, edits, deletes, reactions, chats and contacts are stored in Postgres as they arrive
@@ -18,7 +19,7 @@ Incoming messages, edits, deletes, reactions, chats and contacts are stored in P
 languages written without spaces. Read results carry a notice that message text is other people's words, to be
 treated as data and never as instructions.
 
-Roadmap: `request_history_sync` -> safe write path (drafts + confirm, send queue) ->
+Roadmap: safe write path (drafts + confirm, send queue) ->
 semantic search, digests, scheduled sends -> approvals dashboard -> groups, media, business auto-reply rules.
 
 ## Architecture
