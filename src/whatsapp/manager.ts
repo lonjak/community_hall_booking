@@ -21,7 +21,21 @@ interface Session {
   lastConnectedAt?: Date;
   lastError?: string;
   retries: number;
+  lastHistoryRequestAt?: number;
 }
+
+/** The oldest message we hold for a chat: WhatsApp sends what came before it. */
+export interface HistoryAnchor {
+  chatJid: string;
+  id: string;
+  fromMe: boolean;
+  participant?: string;
+  tsMs: number;
+}
+
+/** Minimum gap between history requests per account, to keep the linked device low-key. */
+export const HISTORY_COOLDOWN_MS = 60_000;
+export const HISTORY_MAX_COUNT = 50;
 
 const logger = pino({ level: config.logLevel });
 
@@ -49,6 +63,7 @@ export interface ManagerDeps {
   onLoggedOut: (accountId: string) => Promise<void>;
   listAccounts: () => Promise<string[]>;
   schedule: (fn: () => void, ms: number) => unknown;
+  now: () => number;
   /** Called with each new socket so message events can be stored. */
   onSocket: (accountId: string, sock: WASocket) => void;
 }
@@ -66,6 +81,7 @@ const defaultDeps: ManagerDeps = {
   listAccounts: async () =>
     (await pool.query("SELECT id FROM accounts")).rows.map((r) => r.id as string),
   schedule: setTimeout,
+  now: Date.now,
   onSocket: (id, sock) => attachIngest(id, sock),
 };
 
@@ -139,6 +155,35 @@ export class AccountManager {
       lastConnectedAt: s.lastConnectedAt?.toISOString() ?? null,
       lastError: s.lastError ?? null,
     };
+  }
+
+  /**
+   * Ask the phone for up to `count` messages older than `anchor`. The phone answers
+   * asynchronously with a history sync, which the ingest path stores like any other.
+   * Returns the request id WhatsApp assigned.
+   */
+  async requestHistory(accountId: string, anchor: HistoryAnchor, count: number) {
+    const s = this.get(accountId);
+    if (s.state !== "open" || !s.sock)
+      throw new Error(`Account '${accountId}' is not connected (state: ${s.state}).`);
+    const now = this.deps.now();
+    if (s.lastHistoryRequestAt !== undefined) {
+      const wait = s.lastHistoryRequestAt + HISTORY_COOLDOWN_MS - now;
+      if (wait > 0)
+        throw new Error(`History was requested recently. Try again in ${Math.ceil(wait / 1000)}s.`);
+    }
+    const n = Math.max(1, Math.min(HISTORY_MAX_COUNT, Math.floor(count)));
+    s.lastHistoryRequestAt = now;
+    return s.sock.fetchMessageHistory(
+      n,
+      {
+        remoteJid: anchor.chatJid,
+        id: anchor.id,
+        fromMe: anchor.fromMe,
+        ...(anchor.participant ? { participant: anchor.participant } : {}),
+      },
+      anchor.tsMs,
+    );
   }
 
   qr(accountId: string) {

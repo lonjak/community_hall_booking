@@ -1,6 +1,6 @@
 import { DisconnectReason, initAuthCreds } from "@whiskeysockets/baileys";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AccountManager, type ManagerDeps } from "../src/whatsapp/manager.js";
+import { AccountManager, HISTORY_COOLDOWN_MS, type ManagerDeps } from "../src/whatsapp/manager.js";
 import { FakeSocket } from "./helpers/fakeSocket.js";
 
 function setup() {
@@ -9,6 +9,7 @@ function setup() {
   const saveCreds = vi.fn(async () => {});
   const onPhone = vi.fn(async () => {});
   const onLoggedOut = vi.fn(async () => {});
+  const clock = { now: 1_000_000 };
   const deps: Partial<ManagerDeps> = {
     makeSocket: async () => {
       const s = new FakeSocket();
@@ -20,8 +21,9 @@ function setup() {
     onLoggedOut,
     listAccounts: async () => ["personal", "business"],
     schedule: (fn, ms) => void timers.push({ fn, ms }),
+    now: () => clock.now,
   };
-  return { m: new AccountManager(deps), sockets, timers, saveCreds, onPhone, onLoggedOut };
+  return { m: new AccountManager(deps), sockets, timers, saveCreds, onPhone, onLoggedOut, clock };
 }
 
 describe("AccountManager", () => {
@@ -115,5 +117,54 @@ describe("AccountManager", () => {
     t.sockets[0].emitOpen();
     expect(t.m.status("personal").state).toBe("open");
     expect(t.m.status("business").state).toBe("connecting");
+  });
+
+  describe("requestHistory", () => {
+    const anchor = { chatJid: "6011@s.whatsapp.net", id: "M1", fromMe: false, tsMs: 1700000000000 };
+
+    it("refuses when the account is not connected", async () => {
+      await expect(t.m.requestHistory("personal", anchor, 10)).rejects.toThrow(/not connected/);
+      await t.m.start("personal");
+      await expect(t.m.requestHistory("personal", anchor, 10)).rejects.toThrow(/connecting/);
+    });
+
+    it("asks the socket for history older than the anchor", async () => {
+      await t.m.start("personal");
+      t.sockets[0].emitOpen();
+      const id = await t.m.requestHistory(
+        "personal",
+        { ...anchor, participant: "6022@s.whatsapp.net" },
+        20,
+      );
+      expect(id).toBe("REQ-1");
+      expect(t.sockets[0].historyRequests[0]).toEqual({
+        count: 20,
+        key: {
+          remoteJid: anchor.chatJid,
+          id: "M1",
+          fromMe: false,
+          participant: "6022@s.whatsapp.net",
+        },
+        ts: anchor.tsMs,
+      });
+    });
+
+    it("caps the count at 50", async () => {
+      await t.m.start("personal");
+      t.sockets[0].emitOpen();
+      await t.m.requestHistory("personal", anchor, 500);
+      expect(t.sockets[0].historyRequests[0].count).toBe(50);
+    });
+
+    it("enforces a cooldown per account", async () => {
+      await t.m.startAll();
+      await vi.waitFor(() => expect(t.sockets).toHaveLength(2));
+      t.sockets.forEach((s) => s.emitOpen());
+      await t.m.requestHistory("personal", anchor, 5);
+      await expect(t.m.requestHistory("personal", anchor, 5)).rejects.toThrow(/Try again in 60s/);
+      await t.m.requestHistory("business", anchor, 5); // other accounts are unaffected
+      t.clock.now += HISTORY_COOLDOWN_MS;
+      await expect(t.m.requestHistory("personal", anchor, 5)).resolves.toBe("REQ-2");
+    });
   });
 });

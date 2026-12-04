@@ -8,6 +8,12 @@ import type { WASocket } from "@whiskeysockets/baileys";
 export class FakeSocket {
   private bus = new EventEmitter();
   user: { id: string } | undefined;
+  /** Calls made to fetchMessageHistory, newest last. */
+  historyRequests: { count: number; key: unknown; ts: unknown }[] = [];
+  fetchMessageHistory = async (count: number, key: unknown, ts: unknown) => {
+    this.historyRequests.push({ count, key, ts });
+    return `REQ-${this.historyRequests.length}`;
+  };
   ev = { on: (event: string, fn: (...a: never[]) => void) => this.bus.on(event, fn as never) };
 
   emitQr(qr = "FAKE-QR-DATA") {

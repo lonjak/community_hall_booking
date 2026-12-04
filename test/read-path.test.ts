@@ -493,4 +493,29 @@ describe.skipIf(!hasDb)("read path", () => {
       expect(rows[0].args.query).toBe("[21 chars]");
     });
   });
+
+  describe("oldestMessage", () => {
+    it("returns the oldest message with the group sender as participant", async () => {
+      fake.emit("messages.upsert", {
+        type: "notify",
+        messages: [
+          msg({ id: "new", chat: GROUP, participant: DM2, text: "later", ago: 60 }),
+          msg({ id: "old", chat: GROUP, participant: DM, text: "first", ago: 600 }),
+        ],
+      });
+      await settle(async () => expect(await texts(GROUP)).toHaveLength(2));
+      const o = await q.oldestMessage("a", GROUP);
+      expect(o).toMatchObject({ id: "old", fromMe: false, participant: DM });
+    });
+
+    it("leaves participant empty in a private chat and returns null when nothing is stored", async () => {
+      fake.emit("messages.upsert", {
+        type: "notify",
+        messages: [msg({ id: "1", chat: DM, text: "hi" })],
+      });
+      await settle(async () => expect(await texts(DM)).toHaveLength(1));
+      expect((await q.oldestMessage("a", DM))!.participant).toBeUndefined();
+      expect(await q.oldestMessage("a", DM2)).toBeNull();
+    });
+  });
 });
