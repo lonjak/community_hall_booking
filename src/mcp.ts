@@ -3,6 +3,8 @@ import QRCode from "qrcode";
 import { z } from "zod";
 import { audited } from "./audit.js";
 import { pool } from "./db/pool.js";
+import { parsePolicy } from "./policy.js";
+import { registerAdminTools } from "./tools/admin.js";
 import { registerHistoryTools } from "./tools/history.js";
 import { registerReadTools } from "./tools/read.js";
 import { manager } from "./whatsapp/manager.js";
@@ -21,7 +23,13 @@ export function buildServer() {
       const { rows } = await pool.query(
         "SELECT id,label,kind,phone,policy FROM accounts ORDER BY id",
       );
-      return json(rows.map((r) => ({ ...r, connection: manager.status(r.id) })));
+      return json(
+        rows.map((r) => ({
+          ...r,
+          policy: parsePolicy(r.policy),
+          connection: manager.status(r.id),
+        })),
+      );
     }),
   );
 
@@ -68,13 +76,23 @@ export function buildServer() {
       await new Promise((r) => setTimeout(r, 2500));
       const qr = manager.qr(account);
       if (!qr) return text(JSON.stringify(manager.status(account)));
-      const art = await QRCode.toString(qr, { type: "terminal", small: true });
-      return text(`Scan this QR:\n\n${art}`);
+      // A real image scans reliably; terminal art gets stretched by line spacing.
+      const png = await QRCode.toBuffer(qr, { type: "png", margin: 4, scale: 8 });
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: "Scan this QR in WhatsApp > Linked devices (expires in ~20s):",
+          },
+          { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" },
+        ],
+      };
     }),
   );
 
   registerReadTools(server);
   registerHistoryTools(server);
+  registerAdminTools(server);
 
   return server;
 }
