@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { z } from "zod";
 import { audited } from "./audit.js";
 import { pool } from "./db/pool.js";
+import { registerHistoryTools } from "./tools/history.js";
 import { registerReadTools } from "./tools/read.js";
 import { manager } from "./whatsapp/manager.js";
 
@@ -73,6 +74,7 @@ export function buildServer() {
   );
 
   registerReadTools(server);
+  registerHistoryTools(server);
 
   return server;
 }

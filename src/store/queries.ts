@@ -216,3 +216,21 @@ export async function messageContext(
     reactions: reactions.rows,
   };
 }
+
+/** The oldest stored message in a chat, used as the starting point for a history request. */
+export async function oldestMessage(a: string, chatJid: string) {
+  const r = await pool.query(
+    `SELECT id, from_me, sender_jid, ts FROM messages
+     WHERE account_id=$1 AND chat_jid=$2 ORDER BY ts ASC, id ASC LIMIT 1`,
+    [a, chatJid],
+  );
+  if (!r.rowCount) return null;
+  const m = r.rows[0];
+  return {
+    id: m.id as string,
+    fromMe: m.from_me as boolean,
+    // In groups the sender is the participant; in private chats it equals the chat.
+    participant: m.sender_jid && m.sender_jid !== chatJid ? (m.sender_jid as string) : undefined,
+    ts: m.ts as Date,
+  };
+}
