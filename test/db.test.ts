@@ -20,13 +20,39 @@ describe.skipIf(!hasDb)("database", () => {
       );
       const names = rows.map((r) => r.table_name);
       expect(names).toEqual(
-        expect.arrayContaining(["accounts", "wa_auth", "audit_log", "schema_migrations"]),
+        expect.arrayContaining([
+          "accounts",
+          "wa_auth",
+          "audit_log",
+          "schema_migrations",
+          "drafts",
+          "app_settings",
+        ]),
       );
     });
 
     it("default new accounts to read_only", async () => {
       const { rows } = await pool.query("SELECT policy, kind FROM accounts WHERE id='a'");
       expect(rows[0]).toMatchObject({ policy: { mode: "read_only" }, kind: "personal" });
+    });
+  });
+
+  describe("write-path foundations", () => {
+    it("start with sends not paused, and pause_sends' flag is read back", async () => {
+      const { sendsPaused } = await import("../src/tools/admin.js");
+      expect(await sendsPaused()).toBe(false);
+      await pool.query("UPDATE app_settings SET value='true' WHERE key='sends_paused'");
+      expect(await sendsPaused()).toBe(true);
+      await pool.query("DELETE FROM app_settings WHERE key='sends_paused'");
+      expect(await sendsPaused()).toBe(true); // missing flag fails closed
+    });
+
+    it("give drafts a 'draft' status and a unique idempotency key", async () => {
+      const { rows } = await pool.query(
+        "INSERT INTO drafts(account_id,chat_jid,text) VALUES ('a','x@s.whatsapp.net','hi'),('a','x@s.whatsapp.net','hi') RETURNING status, idempotency_key",
+      );
+      expect(rows.map((r) => r.status)).toEqual(["draft", "draft"]);
+      expect(rows[0].idempotency_key).not.toBe(rows[1].idempotency_key);
     });
   });
 
