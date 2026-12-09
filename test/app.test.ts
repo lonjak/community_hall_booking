@@ -1,5 +1,7 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 
@@ -14,7 +16,26 @@ beforeAll(async () => {
 });
 afterAll(() => void server.close());
 
-const rpc = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+const rpc = {
+  jsonrpc: "2.0",
+  id: 1,
+  method: "initialize",
+  params: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "t", version: "1" },
+  },
+};
+
+const connect = async (url: string, capabilities = {}) => {
+  const client = new Client({ name: "test", version: "1" }, { capabilities });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+    }),
+  );
+  return client;
+};
 const post = (auth?: string) =>
   fetch(`${base}/mcp`, {
     method: "POST",
@@ -42,13 +63,35 @@ describe("HTTP surface", () => {
     expect((await post("Bearer " + "x".repeat(TOKEN.length))).status).toBe(401);
   });
 
-  it("accepts the right token and lists the tools", async () => {
-    const r = await post(`Bearer ${TOKEN}`);
-    expect(r.status).toBe(200);
-    const body = await r.text();
-    for (const tool of ["list_accounts", "add_account", "connection_status", "pair_account"]) {
-      expect(body).toContain(tool);
-    }
+  it("accepts the right token, keeps a session and lists the tools", async () => {
+    const client = await connect(`${base}/mcp`);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "list_accounts",
+        "pair_account",
+        "send_draft",
+        "set_policy",
+        "resume_sends",
+      ]),
+    );
+    await client.close();
+  });
+
+  it("asks for initialize when there is no session, and 404s an unknown session", async () => {
+    const headers = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      authorization: `Bearer ${TOKEN}`,
+    };
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    expect((await fetch(`${base}/mcp`, { method: "POST", headers, body })).status).toBe(400);
+    const gone = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { ...headers, "mcp-session-id": "nope" },
+      body,
+    });
+    expect(gone.status).toBe(404);
   });
 
   it("rate limits repeated failed attempts but still serves the right token from another client", async () => {
@@ -92,7 +135,9 @@ describe("HTTP surface", () => {
     expect(codes).toEqual([200, 200, 429]);
   });
 
-  it("rejects GET /mcp", async () => {
-    expect((await fetch(`${base}/mcp`)).status).toBe(405);
+  it("rejects GET /mcp without a token, and with no session", async () => {
+    expect((await fetch(`${base}/mcp`)).status).toBe(401);
+    const r = await fetch(`${base}/mcp`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(r.status).toBe(404);
   });
 });

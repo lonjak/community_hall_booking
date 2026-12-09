@@ -1,5 +1,7 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { pool } from "../src/db/pool.js";
@@ -412,29 +414,26 @@ describe.skipIf(!hasDb)("read path", () => {
     });
     afterAll(() => void server.close());
 
+    // One MCP session per call, through the real SDK client (the server is stateful).
     const call = async (name: string, args: Record<string, unknown>) => {
-      const r = await fetch(`${base}/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          authorization: `Bearer ${TOKEN}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
+      const client = new Client({ name: "t", version: "1" });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+          requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
         }),
-      });
-      const body = await r.text();
-      const line = body.split("\n").find((l) => l.startsWith("data:")) ?? body;
-      const rpc = JSON.parse(line.replace(/^data:\s*/, ""));
-      const result = rpc.result;
-      return {
-        isError: !!result?.isError,
-        data: result?.isError ? result.content[0].text : JSON.parse(result.content[0].text),
-      };
+      );
+      try {
+        const result = (await client.callTool({ name, arguments: args })) as {
+          isError?: boolean;
+          content: { text: string }[];
+        };
+        const text = result.content[0].text;
+        return { isError: !!result.isError, data: result.isError ? text : JSON.parse(text) };
+      } catch (e) {
+        return { isError: true, data: String(e) };
+      } finally {
+        await client.close();
+      }
     };
 
     beforeEach(async () => {
@@ -485,12 +484,12 @@ describe.skipIf(!hasDb)("read path", () => {
     });
 
     it("logs search words by length only", async () => {
-      await call("search_messages", { query: "secret deposit amount" });
-      const { rows } = await pool.query(
-        "SELECT args FROM audit_log WHERE tool='search_messages' ORDER BY id DESC LIMIT 1",
-      );
-      expect(JSON.stringify(rows[0].args)).not.toContain("deposit");
-      expect(rows[0].args.query).toBe("[21 chars]");
+      const r = await call("search_messages", { query: "secret deposit amount" });
+      expect(r.isError, String(r.data)).toBe(false);
+      // Other calls' audit rows may land in any order, so check all search rows, not just the last.
+      const { rows } = await pool.query("SELECT args FROM audit_log WHERE tool='search_messages'");
+      expect(JSON.stringify(rows)).not.toContain("deposit");
+      expect(rows.map((r) => r.args.query)).toContain("[21 chars]");
     });
   });
 

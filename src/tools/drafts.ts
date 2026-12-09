@@ -1,8 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { elicitationAsk } from "../approval.js";
 import { audited } from "../audit.js";
 import * as d from "../store/drafts.js";
 import { resolveAccount } from "../store/queries.js";
+import { sendsPaused } from "./admin.js";
 
 const json = (v: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }],
@@ -83,5 +85,28 @@ export function registerDraftTools(server: McpServer) {
     audited("cancel_draft", async (a) =>
       json(await d.cancelDraft(await resolveAccount(a.account), a.id)),
     ),
+  );
+
+  server.registerTool(
+    "send_draft",
+    {
+      description:
+        "Ask the human to approve a draft. They see the exact text and recipient in an approval form that you cannot " +
+        "answer. If they approve, the draft is queued for the paced sender; otherwise nothing happens. " +
+        "Needs an account in confirm_send mode.",
+      inputSchema: { account, id },
+    },
+    audited("send_draft", async (a) => {
+      const acc = await resolveAccount(a.account);
+      const result = await d.approveDraft(acc, a.id, elicitationAsk(server), sendsPaused);
+      return json({
+        id: a.id,
+        result,
+        note:
+          result === "queued"
+            ? "Approved and queued. Not sent yet."
+            : "Not approved. Nothing queued.",
+      });
+    }),
   );
 }

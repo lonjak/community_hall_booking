@@ -1,5 +1,5 @@
 import { pool } from "../db/pool.js";
-import { canDraft, isGroupJid, parsePolicy } from "../policy.js";
+import { canDraft, canSend, isGroupJid, parsePolicy } from "../policy.js";
 
 export const MAX_DRAFT_CHARS = 4000;
 const EDITABLE = "('draft')";
@@ -82,4 +82,51 @@ export async function cancelDraft(account: string, id: string): Promise<Draft> {
   );
   if (!rows.length) throw new Error(`Draft ${id} not found or can no longer be cancelled.`);
   return rows[0];
+}
+
+export type ApproveResult = "queued" | "declined";
+
+/**
+ * Human approval of a draft: re-checks every rule, shows the exact text and recipient, and moves the
+ * draft to 'queued' only if the human says yes and nothing changed meanwhile. Queued is not sent: the
+ * paced send worker (step 4) is the only thing that sends.
+ */
+export async function approveDraft(
+  account: string,
+  id: string,
+  ask: (message: string) => Promise<boolean>,
+  paused: () => Promise<boolean>,
+): Promise<ApproveResult> {
+  const { rows } = await pool.query(
+    "SELECT d.chat_jid, d.text, d.status, a.policy, c.name FROM drafts d " +
+      "JOIN accounts a ON a.id=d.account_id " +
+      "LEFT JOIN chats c ON c.account_id=d.account_id AND c.jid=d.chat_jid " +
+      "WHERE d.account_id=$1 AND d.id=$2",
+    [account, id],
+  );
+  const draft = rows[0];
+  if (!draft) throw new Error(`Draft ${id} not found.`);
+  if (draft.status !== "draft")
+    throw new Error(`Draft ${id} is ${draft.status}, not awaiting approval.`);
+  if (!canSend(parsePolicy(draft.policy))) {
+    throw new Error(`Account '${account}' is not in confirm_send mode: sending is not allowed.`);
+  }
+  if (await paused()) throw new Error("Sends are paused. Nothing was queued.");
+  await assertCanDraft(account, draft.chat_jid);
+
+  const to = draft.name ? `${draft.name} (${draft.chat_jid})` : draft.chat_jid;
+  const yes = await ask(
+    `Send this WhatsApp message?\n\nFrom account: ${account}\nTo: ${to}\n\n` +
+      `----- message -----\n${draft.text}\n-------------------`,
+  );
+  if (!yes) return "declined";
+
+  const done = await pool.query(
+    "UPDATE drafts SET status='queued', approved_at=now() " +
+      "WHERE account_id=$1 AND id=$2 AND status='draft' AND text=$3",
+    [account, id, draft.text],
+  );
+  if (!done.rowCount)
+    throw new Error("The draft changed while it was being approved. Nothing was queued.");
+  return "queued";
 }
