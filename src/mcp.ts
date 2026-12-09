@@ -5,6 +5,7 @@ import { audited } from "./audit.js";
 import { pool } from "./db/pool.js";
 import { parsePolicy } from "./policy.js";
 import { registerAdminTools } from "./tools/admin.js";
+import { registerDraftTools } from "./tools/drafts.js";
 import { registerHistoryTools } from "./tools/history.js";
 import { registerReadTools } from "./tools/read.js";
 import { manager } from "./whatsapp/manager.js";
@@ -93,6 +94,7 @@ export function buildServer() {
   registerReadTools(server);
   registerHistoryTools(server);
   registerAdminTools(server);
+  registerDraftTools(server);
 
   return server;
 }
