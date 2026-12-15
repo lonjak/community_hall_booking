@@ -186,6 +186,12 @@ export class AccountManager {
     );
   }
 
+  /** The socket, only while the account is connected. Restricted or logged-out accounts get none. */
+  sendableSocket(accountId: string): WASocket | undefined {
+    const s = this.sessions.get(accountId);
+    return s?.state === "open" ? s.sock : undefined;
+  }
+
   qr(accountId: string) {
     return this.get(accountId).qr;
   }
