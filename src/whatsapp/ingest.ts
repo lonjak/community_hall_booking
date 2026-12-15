@@ -2,6 +2,7 @@ import type { WASocket } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { config } from "../config.js";
 import { MessageStore } from "../store/ingest.js";
+import { recordReceipts } from "../store/sends.js";
 
 const logger = pino({ level: config.logLevel });
 
@@ -32,6 +33,7 @@ export function attachIngest(accountId: string, sock: WASocket, store = new Mess
       // A message revoked for everyone arrives with its content removed.
       const revoked = updates.filter((u) => u.update?.message === null).map((u) => u.key);
       await store.markDeleted(accountId, revoked);
+      await recordReceipts(accountId, updates);
     }),
   );
   sock.ev.on(

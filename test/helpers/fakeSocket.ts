@@ -14,6 +14,16 @@ export class FakeSocket {
     this.historyRequests.push({ count, key, ts });
     return `REQ-${this.historyRequests.length}`;
   };
+  /** Messages "sent" through this socket. Set failSend to make the next sends throw. */
+  sent: { jid: string; content: unknown; opts: unknown }[] = [];
+  presence: { type: string; jid: string }[] = [];
+  failSend = false;
+  sendMessage = async (jid: string, content: unknown, opts?: unknown) => {
+    if (this.failSend) throw new Error("socket closed");
+    this.sent.push({ jid, content, opts });
+    return { key: { id: `WA-${this.sent.length}`, remoteJid: jid, fromMe: true } };
+  };
+  sendPresenceUpdate = async (type: string, jid: string) => void this.presence.push({ type, jid });
   ev = { on: (event: string, fn: (...a: never[]) => void) => this.bus.on(event, fn as never) };
 
   emitQr(qr = "FAKE-QR-DATA") {
