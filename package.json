@@ -23,7 +23,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@neon/config": "^1.14.13",
+    "@neon/config": "^1.18.1",
     "@neon/env": "^2.1.16",
     "@whiskeysockets/baileys": "^6.7.24",
     "express": "^5.3.0",
